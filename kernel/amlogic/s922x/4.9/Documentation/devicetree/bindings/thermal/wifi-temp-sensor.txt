@@ -1,0 +1,14 @@
+Device-Tree bindings for
+/vendor/amazon/wlan/mediatek/driver/mt76x8/os/linux/amazon_wifi_temp_sensor.c
+
+Currently set up as a physical(non-virtual) sensor
+
+Required properties:
+- compatible: Must be "amazon,wifi_temp_sensor"
+- #thermal-sensor-cells: Used to provide sensor device specific information
+  Type: unsigned	 while referring to it.  Typically 0 on thermal sensor
+  Size: one cell	 nodes with only one sensor, and at least 1 on nodes
+			 with several internal sensors, in order
+			 to identify uniquely the sensor instances within
+			 the IC.  See thermal zone binding for more details
+			 on how consumers refer to sensor devices.

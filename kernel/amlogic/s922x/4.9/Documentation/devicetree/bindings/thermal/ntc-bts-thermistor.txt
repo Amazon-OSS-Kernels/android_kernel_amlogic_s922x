@@ -1,0 +1,20 @@
+Device-Tree bindings for drivers/amlogic/iio/adc/saradc_ntc_bts.c
+
+Required properties:
+- compatible: Must be "amlogic,thermistor".
+- pull_up_resistor: pull_up_resistor values
+- over_critical_low: over_critical_low values
+- pull_up_voltage: pull_up_voltage values
+- ntc_table: the amount of ntc tables, needs to be the same for all thermistors
+- adc_channel: the channel associated to this sensor
+
+Example:
+	thermistor0: thermistor0 {
+		compatible = "amlogic,thermistor";
+		status = "okay";
+		pull_up_resistor  = <39000>;  /* 39K,pull up resister */
+		over_critical_low = <195652>; /* base on 100K NTC temp default value -40 deg */
+		pull_up_voltage   = <1800>;   /* 1.8V ,pull up voltage */
+		ntc_table         = <7>;      /* need to be same for all thermistors */
+		adc_channel       = <0>;
+	};

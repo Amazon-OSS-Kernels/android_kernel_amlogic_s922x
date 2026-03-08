@@ -1,0 +1,43 @@
+Device-Tree bindings for drivers/thermal/virtual_sensor_thermal.c
+
+Required properties:
+- compatible: Must be "amazon,virtual_sensor".
+- #thermal-sensor-cells: Used to provide sensor device specific information
+  Type: unsigned	 while referring to it. Typically 0 on thermal sensor
+  Size: one cell	 nodes with only one sensor, and at least 1 on nodes
+			 with several internal sensors, in order
+			 to identify uniquely the sensor instances within
+			 the IC. See thermal zone binding for more details
+			 on how consumers refer to sensor devices.
+- vs_components: The child node that holds the related thermistors.
+	-vs_thermistor: Holds the thermistor values
+		-vs_name: Name of the thermistor
+		-offset: The temperature offset
+		-alpha: The moving average coefficient
+		-weight: The weight
+- cooling_devices: Devices which may be used to dissipate heat that's associated
+		   with the virtual sensor.
+
+Example:
+	virtual_sensor: virtual-sensor {
+		compatible = "amazon,virtual_sensor";
+		#thermal-sensor-cells = <0>;
+		vs_components {
+			vs_thermistor0 {
+				vs_name = "thermistor0";
+				offset = <100>;
+				alpha = <10>;
+				weight = <175>;
+			};
+		};
+		cooling_devices {
+			wificool {
+				min_state = <0>;
+				node_name = "wifi_cool";
+				device_type = "wifi";
+			};
+		};
+		wifi_cool:wifi_cool {
+			#cooling-cells = <2>; /* min followed by max */
+		};
+	};

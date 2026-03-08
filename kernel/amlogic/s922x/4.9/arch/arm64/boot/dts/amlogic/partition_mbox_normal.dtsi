@@ -1,0 +1,83 @@
+/*
+ * Amlogic partition set for normal
+ *
+ * Copyright (c) 2017-2017 Amlogic Ltd
+ *
+ * This file is licensed under a dual GPLv2 or BSD license.
+ *
+ */
+
+#include "firmware_system.dtsi"
+
+/ {
+    partitions: partitions{
+		parts = <11>;
+		part-0 = <&tee>;
+		part-1 = <&boot>;
+		part-2 = <&recovery>;
+		part-3 = <&logo>;
+		part-4 = <&misc>;
+		part-5 = <&vendor>;
+		part-6 = <&odm>;
+		part-7 = <&system>;
+		part-8 = <&product>;
+		part-9 = <&cache>;
+		part-10 = <&data>;
+
+		boot:boot{
+			pname = "boot";
+			size = <0x0 0x1800000>;
+			mask = <1>;
+		};
+		recovery:recovery{
+			pname = "recovery";
+			size = <0x0 0x1800000>;
+			mask = <1>;
+		};
+		logo:logo{
+			pname = "logo";
+			size = <0x0 0x400000>;
+			mask = <1>;
+		};
+		tee:tee{
+			pname = "tee";
+			size = <0x0 0x800000>;
+			mask = <1>;
+		};
+		misc:misc{
+			pname = "misc";
+			size = <0x0 0x100000>;
+			mask = <2>;
+		};
+		vendor:vendor{
+			pname = "vendor";
+			size = <0x0 0x9600000>;
+			mask = <1>;
+		};
+		odm:odm{
+			pname = "odm";
+			size = <0x0 0x200000>;
+			mask = <1>;
+		};
+		system:system{
+			pname = "system";
+			size = <0x0 0x64000000>;
+			mask = <1>;
+		};
+		product:product{
+			pname = "product";
+			size = <0x0 0x200000>;
+			mask = <1>;
+		};
+		cache:cache{
+			pname = "cache";
+			size = <0x0 0x20000000>;
+			mask = <2>;
+		};
+		data:data{
+			pname = "data";
+			size = <0xffffffff 0xffffffff>;
+			mask = <4>;
+		};
+	};
+};/* end of / */
