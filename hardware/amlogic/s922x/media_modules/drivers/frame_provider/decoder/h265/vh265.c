@@ -294,10 +294,6 @@ static u32 pts_unstable;
 #define MV_BUFFER_IDX(n) (BUF_POOL_SIZE + 1 + n)
 #endif
 
-#define HEVC_MV_INFO   0x310d
-#define HEVC_QP_INFO   0x3137
-#define HEVC_SKIP_INFO 0x3136
-
 const u32 h265_version = 201602101;
 static u32 debug_mask = 0xffffffff;
 static u32 log_mask;
@@ -529,7 +525,7 @@ static DEFINE_MUTEX(vh265_mutex);
 
 static DEFINE_MUTEX(vh265_log_mutex);
 
-//static struct vdec_info *gvs;
+static struct vdec_info *gvs;
 
 /**************************************************
  *
@@ -1388,19 +1384,6 @@ struct PIC_s {
 	unsigned short conf_win_bottom_offset;
 	unsigned short chroma_format_idc;
 	bool ip_mode;
-
-	/* picture qos infomation*/
-	int max_qp;
-	int avg_qp;
-	int min_qp;
-	int max_skip;
-	int avg_skip;
-	int min_skip;
-	int max_mv;
-	int min_mv;
-	int avg_mv;
-	u32 hw_decode_time;
-	u32 frame_size; // For frame base mode
 } /*PIC_t */;
 
 #define MAX_TILE_COL_NUM    10
@@ -1724,10 +1707,6 @@ struct hevc_state_s {
 	bool is_4k;
 	bool ip_mode;
 	u32 poc_error_count;
-
-	int frameinfo_enable;
-	struct vframe_qos_s vframe_qos;
-	struct vdec_info *gvs;
 } /*hevc_stru_t */;
 
 #ifdef AGAIN_HAS_THRESHOLD
@@ -5540,14 +5519,6 @@ static void flush_output(struct hevc_state_s *hevc, struct PIC_s *pic)
 					hevc_print_cont(hevc, 0,
 					"Debug mode or error, recycle it\n");
 				}
-				/*
-				 * Here the pic/frame error_mark is 1,
-				 * and it won't be displayed, so increase
-				 * the drop count
-				 */
-				hevc->gvs->drop_frame_count++;
-				/* error frame count also need increase */
-				hevc->gvs->error_frame_count++;
 			} else {
 				if (hevc->i_only & 0x1
 					&& pic_display->slice_type != 2) {
@@ -5563,14 +5534,6 @@ static void flush_output(struct hevc_state_s *hevc, struct PIC_s *pic)
 						"decoding index %d\n",
 						 pic_display->decode_idx);
 					}
-										/*
-					 * Here the pic/frame error_mark is 1,
-					 * and it won't be displayed, so increase
-					 * the drop count
-					 */
-					hevc->gvs->drop_frame_count++;
-					/* error frame count also need increase */
-					hevc->gvs->error_frame_count++;
 				}
 			}
 		}
@@ -5776,7 +5739,6 @@ static inline void hevc_pre_pic(struct hevc_state_s *hevc,
 
 		pic = get_pic_by_POC(hevc, decoded_poc);
 		if (pic && (pic->POC != INVALID_POC)) {
-			struct vdec_s *vdec = hw_to_vdec(hevc);
 			/*PB skip control */
 			if (pic->error_mark == 0
 					&& hevc->PB_skip_mode == 1) {
@@ -5823,10 +5785,6 @@ static inline void hevc_pre_pic(struct hevc_state_s *hevc,
 			if (!pic->ip_mode)
 				pic->output_mark = 1;
 			pic->recon_mark = 1;
-			if (vdec->mvfrm) {
-				pic->frame_size = vdec->mvfrm->frame_size;
-				pic->hw_decode_time = (u32)vdec->mvfrm->hw_decode_time;
-			}
 		}
 		do {
 			pic_display = output_pic(hevc, 0);
@@ -6008,431 +5966,6 @@ static void check_pic_decoded_error(struct hevc_state_s *hevc,
 				"over decode, set error_mark\n");
 			hevc->cur_pic->error_mark = 1;
 		}
-	}
-}
-
-/* only when we decoded one field or one frame,
-we can call this function to get qos info*/
-static void get_picture_qos_info(struct hevc_state_s *hevc)
-{
-	struct PIC_s *picture = hevc->cur_pic;
-
-/*
-#define DEBUG_QOS
-*/
-
-	if (!hevc->cur_pic)
-		return;
-
-	if (get_cpu_major_id() < AM_MESON_CPU_MAJOR_ID_G12A) {
-		unsigned char a[3];
-		unsigned char i, j, t;
-		unsigned long  data;
-
-		data = READ_VREG(HEVC_MV_INFO);
-		if (picture->slice_type == I_SLICE)
-			data = 0;
-		a[0] = data & 0xff;
-		a[1] = (data >> 8) & 0xff;
-		a[2] = (data >> 16) & 0xff;
-
-		for (i = 0; i < 3; i++)
-			for (j = i+1; j < 3; j++) {
-				if (a[j] < a[i]) {
-					t = a[j];
-					a[j] = a[i];
-					a[i] = t;
-				} else if (a[j] == a[i]) {
-					a[i]++;
-					t = a[j];
-					a[j] = a[i];
-					a[i] = t;
-				}
-			}
-		picture->max_mv = a[2];
-		picture->avg_mv = a[1];
-		picture->min_mv = a[0];
-#ifdef DEBUG_QOS
-		hevc_print(hevc, 0, "mv data %x  a[0]= %x a[1]= %x a[2]= %x\n",
-			data, a[0], a[1], a[2]);
-#endif
-
-		data = READ_VREG(HEVC_QP_INFO);
-		a[0] = data & 0x1f;
-		a[1] = (data >> 8) & 0x3f;
-		a[2] = (data >> 16) & 0x7f;
-
-		for (i = 0; i < 3; i++)
-			for (j = i+1; j < 3; j++) {
-				if (a[j] < a[i]) {
-					t = a[j];
-					a[j] = a[i];
-					a[i] = t;
-				} else if (a[j] == a[i]) {
-					a[i]++;
-					t = a[j];
-					a[j] = a[i];
-					a[i] = t;
-				}
-			}
-		picture->max_qp = a[2];
-		picture->avg_qp = a[1];
-		picture->min_qp = a[0];
-#ifdef DEBUG_QOS
-		hevc_print(hevc, 0, "qp data %x  a[0]= %x a[1]= %x a[2]= %x\n",
-			data, a[0], a[1], a[2]);
-#endif
-
-		data = READ_VREG(HEVC_SKIP_INFO);
-		a[0] = data & 0x1f;
-		a[1] = (data >> 8) & 0x3f;
-		a[2] = (data >> 16) & 0x7f;
-
-		for (i = 0; i < 3; i++)
-			for (j = i+1; j < 3; j++) {
-				if (a[j] < a[i]) {
-					t = a[j];
-					a[j] = a[i];
-					a[i] = t;
-				} else if (a[j] == a[i]) {
-					a[i]++;
-					t = a[j];
-					a[j] = a[i];
-					a[i] = t;
-				}
-			}
-		picture->max_skip = a[2];
-		picture->avg_skip = a[1];
-		picture->min_skip = a[0];
-
-#ifdef DEBUG_QOS
-		hevc_print(hevc, 0,
-			"skip data %x  a[0]= %x a[1]= %x a[2]= %x\n",
-			data, a[0], a[1], a[2]);
-#endif
-	} else {
-		uint32_t blk88_y_count;
-		uint32_t blk88_c_count;
-		uint32_t blk22_mv_count;
-		uint32_t rdata32;
-		int32_t mv_hi;
-		int32_t mv_lo;
-		uint32_t rdata32_l;
-		uint32_t mvx_L0_hi;
-		uint32_t mvy_L0_hi;
-		uint32_t mvx_L1_hi;
-		uint32_t mvy_L1_hi;
-		int64_t value;
-		uint64_t temp_value;
-#ifdef DEBUG_QOS
-		int pic_number = picture->POC;
-#endif
-
-		picture->max_mv = 0;
-		picture->avg_mv = 0;
-		picture->min_mv = 0;
-
-		picture->max_skip = 0;
-		picture->avg_skip = 0;
-		picture->min_skip = 0;
-
-		picture->max_qp = 0;
-		picture->avg_qp = 0;
-		picture->min_qp = 0;
-
-
-
-#ifdef DEBUG_QOS
-		hevc_print(hevc, 0, "slice_type:%d, poc:%d\n",
-			picture->slice_type,
-			picture->POC);
-#endif
-		/* set rd_idx to 0 */
-	    WRITE_VREG(HEVC_PIC_QUALITY_CTRL, 0);
-
-	    blk88_y_count = READ_VREG(HEVC_PIC_QUALITY_DATA);
-	    if (blk88_y_count == 0) {
-#ifdef DEBUG_QOS
-			hevc_print(hevc, 0,
-				"[Picture %d Quality] NO Data yet.\n",
-				pic_number);
-#endif
-			/* reset all counts */
-			WRITE_VREG(HEVC_PIC_QUALITY_CTRL, (1<<8));
-			return;
-	    }
-		/* qp_y_sum */
-	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_DATA);
-#ifdef DEBUG_QOS
-	    hevc_print(hevc, 0,
-			"[Picture %d Quality] Y QP AVG : %d (%d/%d)\n",
-			pic_number, rdata32/blk88_y_count,
-			rdata32, blk88_y_count);
-#endif
-		picture->avg_qp = rdata32/blk88_y_count;
-		/* intra_y_count */
-	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_DATA);
-#ifdef DEBUG_QOS
-	    hevc_print(hevc, 0,
-			"[Picture %d Quality] Y intra rate : %d%c (%d)\n",
-			pic_number, rdata32*100/blk88_y_count,
-			'%', rdata32);
-#endif
-		/* skipped_y_count */
-	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_DATA);
-#ifdef DEBUG_QOS
-	    hevc_print(hevc, 0,
-			"[Picture %d Quality] Y skipped rate : %d%c (%d)\n",
-			pic_number, rdata32*100/blk88_y_count,
-			'%', rdata32);
-#endif
-		picture->avg_skip = rdata32*100/blk88_y_count;
-		/* coeff_non_zero_y_count */
-	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_DATA);
-#ifdef DEBUG_QOS
-	    hevc_print(hevc, 0,
-			"[Picture %d Quality] Y ZERO_Coeff rate : %d%c (%d)\n",
-			pic_number, (100 - rdata32*100/(blk88_y_count*1)),
-			'%', rdata32);
-#endif
-		/* blk66_c_count */
-	    blk88_c_count = READ_VREG(HEVC_PIC_QUALITY_DATA);
-	    if (blk88_c_count == 0) {
-#ifdef DEBUG_QOS
-			hevc_print(hevc, 0,
-				"[Picture %d Quality] NO Data yet.\n",
-				pic_number);
-#endif
-			/* reset all counts */
-			WRITE_VREG(HEVC_PIC_QUALITY_CTRL, (1<<8));
-			return;
-	    }
-		/* qp_c_sum */
-	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_DATA);
-#ifdef DEBUG_QOS
-	    hevc_print(hevc, 0,
-			"[Picture %d Quality] C QP AVG : %d (%d/%d)\n",
-			pic_number, rdata32/blk88_c_count,
-			rdata32, blk88_c_count);
-#endif
-		/* intra_c_count */
-	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_DATA);
-#ifdef DEBUG_QOS
-	    hevc_print(hevc, 0,
-			"[Picture %d Quality] C intra rate : %d%c (%d)\n",
-			pic_number, rdata32*100/blk88_c_count,
-			'%', rdata32);
-#endif
-		/* skipped_cu_c_count */
-	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_DATA);
-#ifdef DEBUG_QOS
-	    hevc_print(hevc, 0,
-			"[Picture %d Quality] C skipped rate : %d%c (%d)\n",
-			pic_number, rdata32*100/blk88_c_count,
-			'%', rdata32);
-#endif
-		/* coeff_non_zero_c_count */
-	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_DATA);
-#ifdef DEBUG_QOS
-	    hevc_print(hevc, 0,
-			"[Picture %d Quality] C ZERO_Coeff rate : %d%c (%d)\n",
-			pic_number, (100 - rdata32*100/(blk88_c_count*1)),
-			'%', rdata32);
-#endif
-
-		/* 1'h0, qp_c_max[6:0], 1'h0, qp_c_min[6:0],
-		1'h0, qp_y_max[6:0], 1'h0, qp_y_min[6:0] */
-	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_DATA);
-#ifdef DEBUG_QOS
-	    hevc_print(hevc, 0, "[Picture %d Quality] Y QP min : %d\n",
-			pic_number, (rdata32>>0)&0xff);
-#endif
-		picture->min_qp = (rdata32>>0)&0xff;
-
-#ifdef DEBUG_QOS
-	    hevc_print(hevc, 0, "[Picture %d Quality] Y QP max : %d\n",
-			pic_number, (rdata32>>8)&0xff);
-#endif
-		picture->max_qp = (rdata32>>8)&0xff;
-
-#ifdef DEBUG_QOS
-	    hevc_print(hevc, 0, "[Picture %d Quality] C QP min : %d\n",
-			pic_number, (rdata32>>16)&0xff);
-	    hevc_print(hevc, 0, "[Picture %d Quality] C QP max : %d\n",
-			pic_number, (rdata32>>24)&0xff);
-#endif
-
-		/* blk22_mv_count */
-	    blk22_mv_count = READ_VREG(HEVC_PIC_QUALITY_DATA);
-	    if (blk22_mv_count == 0) {
-#ifdef DEBUG_QOS
-			hevc_print(hevc, 0,
-				"[Picture %d Quality] NO MV Data yet.\n",
-				pic_number);
-#endif
-			/* reset all counts */
-			WRITE_VREG(HEVC_PIC_QUALITY_CTRL, (1<<8));
-			return;
-	    }
-		/* mvy_L1_count[39:32], mvx_L1_count[39:32],
-		mvy_L0_count[39:32], mvx_L0_count[39:32] */
-	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_DATA);
-	    /* should all be 0x00 or 0xff */
-#ifdef DEBUG_QOS
-	    hevc_print(hevc, 0,
-			"[Picture %d Quality] MV AVG High Bits: 0x%X\n",
-			pic_number, rdata32);
-#endif
-	    mvx_L0_hi = ((rdata32>>0)&0xff);
-	    mvy_L0_hi = ((rdata32>>8)&0xff);
-	    mvx_L1_hi = ((rdata32>>16)&0xff);
-	    mvy_L1_hi = ((rdata32>>24)&0xff);
-
-		/* mvx_L0_count[31:0] */
-	    rdata32_l = READ_VREG(HEVC_PIC_QUALITY_DATA);
-		temp_value = mvx_L0_hi;
-		temp_value = (temp_value << 32) | rdata32_l;
-
-		if (mvx_L0_hi & 0x80)
-			value = 0xFFFFFFF000000000 | temp_value;
-		else
-			value = temp_value;
-		 value = div_s64(value, blk22_mv_count);
-#ifdef DEBUG_QOS
-		hevc_print(hevc, 0,
-			"[Picture %d Quality] MVX_L0 AVG : %d (%lld/%d)\n",
-			pic_number, (int)value,
-			value, blk22_mv_count);
-#endif
-		picture->avg_mv = value;
-
-		/* mvy_L0_count[31:0] */
-	    rdata32_l = READ_VREG(HEVC_PIC_QUALITY_DATA);
-		temp_value = mvy_L0_hi;
-		temp_value = (temp_value << 32) | rdata32_l;
-
-		if (mvy_L0_hi & 0x80)
-			value = 0xFFFFFFF000000000 | temp_value;
-		else
-			value = temp_value;
-#ifdef DEBUG_QOS
-	    hevc_print(hevc, 0,
-			"[Picture %d Quality] MVY_L0 AVG : %d (%lld/%d)\n",
-			pic_number, rdata32_l/blk22_mv_count,
-			value, blk22_mv_count);
-#endif
-
-		/* mvx_L1_count[31:0] */
-	    rdata32_l = READ_VREG(HEVC_PIC_QUALITY_DATA);
-		temp_value = mvx_L1_hi;
-		temp_value = (temp_value << 32) | rdata32_l;
-		if (mvx_L1_hi & 0x80)
-			value = 0xFFFFFFF000000000 | temp_value;
-		else
-			value = temp_value;
-#ifdef DEBUG_QOS
-	    hevc_print(hevc, 0,
-			"[Picture %d Quality] MVX_L1 AVG : %d (%lld/%d)\n",
-			pic_number, rdata32_l/blk22_mv_count,
-			value, blk22_mv_count);
-#endif
-
-		/* mvy_L1_count[31:0] */
-	    rdata32_l = READ_VREG(HEVC_PIC_QUALITY_DATA);
-		temp_value = mvy_L1_hi;
-		temp_value = (temp_value << 32) | rdata32_l;
-		if (mvy_L1_hi & 0x80)
-			value = 0xFFFFFFF000000000 | temp_value;
-		else
-			value = temp_value;
-#ifdef DEBUG_QOS
-	    hevc_print(hevc, 0,
-			"[Picture %d Quality] MVY_L1 AVG : %d (%lld/%d)\n",
-			pic_number, rdata32_l/blk22_mv_count,
-			value, blk22_mv_count);
-#endif
-
-		/* {mvx_L0_max, mvx_L0_min} // format : {sign, abs[14:0]}  */
-	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_DATA);
-	    mv_hi = (rdata32>>16)&0xffff;
-	    if (mv_hi & 0x8000)
-			mv_hi = 0x8000 - mv_hi;
-#ifdef DEBUG_QOS
-	    hevc_print(hevc, 0, "[Picture %d Quality] MVX_L0 MAX : %d\n",
-			pic_number, mv_hi);
-#endif
-		picture->max_mv = mv_hi;
-
-	    mv_lo = (rdata32>>0)&0xffff;
-	    if (mv_lo & 0x8000)
-			mv_lo = 0x8000 - mv_lo;
-#ifdef DEBUG_QOS
-	    hevc_print(hevc, 0, "[Picture %d Quality] MVX_L0 MIN : %d\n",
-			pic_number, mv_lo);
-#endif
-		picture->min_mv = mv_lo;
-
-		/* {mvy_L0_max, mvy_L0_min} */
-	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_DATA);
-	    mv_hi = (rdata32>>16)&0xffff;
-	    if (mv_hi & 0x8000)
-			mv_hi = 0x8000 - mv_hi;
-#ifdef DEBUG_QOS
-	    hevc_print(hevc, 0, "[Picture %d Quality] MVY_L0 MAX : %d\n",
-			pic_number, mv_hi);
-#endif
-
-	    mv_lo = (rdata32>>0)&0xffff;
-	    if (mv_lo & 0x8000)
-			mv_lo = 0x8000 - mv_lo;
-#ifdef DEBUG_QOS
-	    hevc_print(hevc, 0, "[Picture %d Quality] MVY_L0 MIN : %d\n",
-			pic_number, mv_lo);
-#endif
-
-		/* {mvx_L1_max, mvx_L1_min} */
-	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_DATA);
-	    mv_hi = (rdata32>>16)&0xffff;
-	    if (mv_hi & 0x8000)
-			mv_hi = 0x8000 - mv_hi;
-#ifdef DEBUG_QOS
-	    hevc_print(hevc, 0, "[Picture %d Quality] MVX_L1 MAX : %d\n",
-			pic_number, mv_hi);
-#endif
-
-	    mv_lo = (rdata32>>0)&0xffff;
-	    if (mv_lo & 0x8000)
-			mv_lo = 0x8000 - mv_lo;
-#ifdef DEBUG_QOS
-	    hevc_print(hevc, 0, "[Picture %d Quality] MVX_L1 MIN : %d\n",
-			pic_number, mv_lo);
-#endif
-
-		/* {mvy_L1_max, mvy_L1_min} */
-	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_DATA);
-	    mv_hi = (rdata32>>16)&0xffff;
-	    if (mv_hi & 0x8000)
-			mv_hi = 0x8000 - mv_hi;
-#ifdef DEBUG_QOS
-	    hevc_print(hevc, 0, "[Picture %d Quality] MVY_L1 MAX : %d\n",
-			pic_number, mv_hi);
-#endif
-	    mv_lo = (rdata32>>0)&0xffff;
-	    if (mv_lo & 0x8000)
-			mv_lo = 0x8000 - mv_lo;
-#ifdef DEBUG_QOS
-	    hevc_print(hevc, 0, "[Picture %d Quality] MVY_L1 MIN : %d\n",
-			pic_number, mv_lo);
-#endif
-
-	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_CTRL);
-#ifdef DEBUG_QOS
-	    hevc_print(hevc, 0,
-			"[Picture %d Quality] After Read : VDEC_PIC_QUALITY_CTRL : 0x%x\n",
-			pic_number, rdata32);
-#endif
-		/* reset all counts */
-	    WRITE_VREG(HEVC_PIC_QUALITY_CTRL, (1<<8));
 	}
 }
 
@@ -6697,10 +6230,6 @@ static int hevc_slice_segment_header_process(struct hevc_state_s *hevc,
 					init_buf_spec(hevc);
 					hevc->pic_list_init_flag = 3;
 				}
-			}
-			if (!hevc->m_ins_flag) {
-				if (hevc->cur_pic)
-					get_picture_qos_info(hevc);
 			}
 			hevc->first_pic_after_recover = 0;
 			if (get_dbg_flag(hevc) & H265_DEBUG_BUFMGR_MORE)
@@ -7014,11 +6543,11 @@ static int hevc_slice_segment_header_process(struct hevc_state_s *hevc,
 
 			if (hevc->cur_pic->error_mark
 				&& ((hevc->ignore_bufmgr_error & 0x1) == 0)) {
+#ifndef CONFIG_AMLOGIC_MEDIA_MULTI_DEC
 				/*count info*/
-				vdec_count_info(hevc->gvs, hevc->cur_pic->error_mark,
+				vdec_count_info(gvs, hevc->cur_pic->error_mark,
 					hevc->cur_pic->stream_offset);
-				if (hevc->PB_skip_mode == 2)
-					hevc->gvs->drop_frame_count++;
+#endif
 			}
 
 			if (is_skip_decoding(hevc,
@@ -7046,12 +6575,11 @@ static int hevc_slice_segment_header_process(struct hevc_state_s *hevc,
 			hevc_print(hevc, 0,
 			"Discard this picture index %d\n",
 					hevc->cur_pic->index);
-
+#ifndef CONFIG_AMLOGIC_MEDIA_MULTI_DEC
 		/*count info*/
-		vdec_count_info(hevc->gvs, hevc->cur_pic->error_mark,
+		vdec_count_info(gvs, hevc->cur_pic->error_mark,
 			hevc->cur_pic->stream_offset);
-		if (hevc->PB_skip_mode == 2)
-			hevc->gvs->drop_frame_count++;
+#endif
 		return 2;
 	}
 #ifdef MCRCC_ENABLE
@@ -7191,10 +6719,8 @@ static void hevc_local_uninit(struct hevc_state_s *hevc)
 		hevc->frame_mmu_map_addr = NULL;
 	}
 
-	//pr_err("[%s line %d] hevc->gvs=0x%p operation\n",__func__, __LINE__, hevc->gvs);
-	if (hevc->gvs)
-		kfree(hevc->gvs);
-	hevc->gvs = NULL;
+	kfree(gvs);
+	gvs = NULL;
 }
 
 static int hevc_local_init(struct hevc_state_s *hevc)
@@ -8173,92 +7699,14 @@ static void update_vf_memhandle(struct hevc_state_s *hevc,
 	}
 	return;
 }
-
-static void fill_frame_info(struct hevc_state_s *hevc,
-	struct PIC_s *pic, unsigned int framesize, unsigned int pts)
-{
-	struct vframe_qos_s *vframe_qos = &hevc->vframe_qos;
-	if (hevc->m_nalUnitType == NAL_UNIT_CODED_SLICE_IDR)
-		vframe_qos->type = 4;
-	else if (pic->slice_type == I_SLICE)
-		vframe_qos->type = 1;
-	else if (pic->slice_type == P_SLICE)
-		vframe_qos->type = 2;
-	else if (pic->slice_type == B_SLICE)
-		vframe_qos->type = 3;
-/*
-#define SHOW_QOS_INFO
-*/
-	if (input_frame_based(hw_to_vdec(hevc)))
-		vframe_qos->size = pic->frame_size;
-	else
-		vframe_qos->size = framesize;
-	vframe_qos->pts = pts;
-#ifdef SHOW_QOS_INFO
-	hevc_print(hevc, 0, "slice:%d, poc:%d\n", pic->slice_type, pic->POC);
-#endif
-
-
-	vframe_qos->max_mv = pic->max_mv;
-	vframe_qos->avg_mv = pic->avg_mv;
-	vframe_qos->min_mv = pic->min_mv;
-#ifdef SHOW_QOS_INFO
-	hevc_print(hevc, 0, "mv: max:%d,  avg:%d, min:%d\n",
-			vframe_qos->max_mv,
-			vframe_qos->avg_mv,
-			vframe_qos->min_mv);
-#endif
-
-	vframe_qos->max_qp = pic->max_qp;
-	vframe_qos->avg_qp = pic->avg_qp;
-	vframe_qos->min_qp = pic->min_qp;
-#ifdef SHOW_QOS_INFO
-	hevc_print(hevc, 0, "qp: max:%d,  avg:%d, min:%d\n",
-			vframe_qos->max_qp,
-			vframe_qos->avg_qp,
-			vframe_qos->min_qp);
-#endif
-
-	vframe_qos->max_skip = pic->max_skip;
-	vframe_qos->avg_skip = pic->avg_skip;
-	vframe_qos->min_skip = pic->min_skip;
-#ifdef SHOW_QOS_INFO
-	hevc_print(hevc, 0, "skip: max:%d,	avg:%d, min:%d\n",
-			vframe_qos->max_skip,
-			vframe_qos->avg_skip,
-			vframe_qos->min_skip);
-#endif
-
-	vframe_qos->num++;
-}
-
-static inline void hevc_update_gvs(struct hevc_state_s *hevc)
-{
-	if (hevc->gvs->frame_height != hevc->frame_height) {
-		hevc->gvs->frame_width = hevc->frame_width;
-		hevc->gvs->frame_height = hevc->frame_height;
-	}
-	if (hevc->gvs->frame_dur != hevc->frame_dur) {
-		hevc->gvs->frame_dur = hevc->frame_dur;
-		if (hevc->frame_dur != 0)
-			hevc->gvs->frame_rate = 96000 / hevc->frame_dur;
-		else
-			hevc->gvs->frame_rate = -1;
-	}
-	hevc->gvs->error_count = hevc->gvs->error_frame_count;
-	hevc->gvs->status = hevc->stat | hevc->fatal_error;
-	/*if (hevc->gvs->ratio_control != hevc->ratio_control)
-		hevc->gvs->ratio_control = hevc->ratio_control;*/
-}
-
 static int prepare_display_buf(struct hevc_state_s *hevc, struct PIC_s *pic)
 {
+#ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_DOLBYVISION
 	struct vdec_s *vdec = hw_to_vdec(hevc);
+#endif
 	struct vframe_s *vf = NULL;
 	int stream_offset = pic->stream_offset;
 	unsigned short slice_type = pic->slice_type;
-	u32 frame_size = 0;
-	struct vdec_info tmp4x;
 	if (force_disp_pic_index & 0x100) {
 		/*recycle directly*/
 		pic->output_ready = 0;
@@ -8276,7 +7724,7 @@ static int prepare_display_buf(struct hevc_state_s *hevc, struct PIC_s *pic)
 			__func__, pic->index);*/
 
 #ifdef MULTI_INSTANCE_SUPPORT
-		if (vdec_frame_based(vdec)) {
+		if (vdec_frame_based(hw_to_vdec(hevc))) {
 			vf->pts = pic->pts;
 			vf->pts_us64 = pic->pts64;
 		}
@@ -8292,8 +7740,7 @@ static int prepare_display_buf(struct hevc_state_s *hevc, struct PIC_s *pic)
 			"call pts_lookup_offset_us64(0x%x)\n",
 			stream_offset);
 		if (pts_lookup_offset_us64
-			(PTS_TYPE_VIDEO, stream_offset, &vf->pts,
-			&frame_size, 0,
+			(PTS_TYPE_VIDEO, stream_offset, &vf->pts, 0,
 			 &vf->pts_us64) != 0) {
 #ifdef DEBUG_PTS
 			hevc->pts_missed++;
@@ -8317,8 +7764,6 @@ static int prepare_display_buf(struct hevc_state_s *hevc, struct PIC_s *pic)
 #endif
 		if (pts_unstable && (hevc->frame_dur > 0))
 			hevc->pts_mode = PTS_NONE_REF_USE_DURATION;
-
-		fill_frame_info(hevc, pic, frame_size, vf->pts);
 
 		if ((hevc->pts_mode == PTS_NORMAL) && (vf->pts != 0)
 			&& hevc->get_frame_dur) {
@@ -8743,7 +8188,7 @@ static int prepare_display_buf(struct hevc_state_s *hevc, struct PIC_s *pic)
 		vf->type_original = vf->type;
 		pic->vf_ref = 1;
 		hevc->vf_pre_count++;
-		decoder_do_frame_check(vdec, vf);
+		decoder_do_frame_check(hw_to_vdec(hevc), vf);
 		kfifo_put(&hevc->display_q, (const struct vframe_s *)vf);
 
 		if (get_dbg_flag(hevc) & H265_DEBUG_PIC_STRUCT)
@@ -8755,18 +8200,13 @@ static int prepare_display_buf(struct hevc_state_s *hevc, struct PIC_s *pic)
 				vf->pts, vf->pts_us64,
 				vf->duration);
 #endif
+#ifndef CONFIG_AMLOGIC_MEDIA_MULTI_DEC
 		/*count info*/
-		vdec_count_info(hevc->gvs, 0, stream_offset);
-		hevc_update_gvs(hevc);
-		memcpy(&tmp4x, hevc->gvs, sizeof(struct vdec_info));
-		tmp4x.bit_depth_luma = hevc->bit_depth_luma;
-		tmp4x.bit_depth_chroma = hevc->bit_depth_chroma;
-		tmp4x.double_write_mode = get_double_write_mode(hevc);
-		vdec_fill_vdec_frame(vdec, &hevc->vframe_qos, &tmp4x, vf, pic->hw_decode_time);
-		vdec->vdec_fps_detec(vdec->id);
-
+		vdec_count_info(gvs, 0, stream_offset);
+#endif
+		hw_to_vdec(hevc)->vdec_fps_detec(hw_to_vdec(hevc)->id);
 		vf_notify_receiver(hevc->provider_name,
-		VFRAME_EVENT_PROVIDER_VFRAME_READY, NULL);
+				VFRAME_EVENT_PROVIDER_VFRAME_READY, NULL);
 	}
 
 	return 0;
@@ -9294,10 +8734,6 @@ static irqreturn_t vh265_isr_thread_fn(int irq, void *data)
 			struct PIC_s *pic;
 			struct PIC_s *pic_display;
 			int decoded_poc;
-
-			if (vdec->mvfrm)
-				vdec->mvfrm->hw_decode_time =
-				local_clock() - vdec->mvfrm->hw_decode_start;
 #ifdef DETREFILL_ENABLE
 			if (hevc->is_swap &&
 				get_cpu_major_id() <= AM_MESON_CPU_MAJOR_ID_GXM) {
@@ -9325,7 +8761,6 @@ pic_done:
 				return IRQ_HANDLED;
 			}
 			read_decode_info(hevc);
-			get_picture_qos_info(hevc);
 #ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_DOLBYVISION
 			hevc->start_parser_type = 0;
 			hevc->switch_dvlayer_flag = 0;
@@ -9393,12 +8828,6 @@ pic_done:
 
 					pic->output_mark = 1;
 					pic->recon_mark = 1;
-					if (vdec->mvfrm) {
-						pic->frame_size =
-							vdec->mvfrm->frame_size;
-						pic->hw_decode_time =
-						(u32)vdec->mvfrm->hw_decode_time;
-					}
 				}
 				/*Detects the first frame whether has an over decode error*/
 				if (vdec->master == NULL && vdec->slave == NULL &&
@@ -9891,6 +9320,9 @@ force_output:
 						&hevc->notify_work);
 
 				hevc->get_frame_dur = true;
+#ifndef CONFIG_AMLOGIC_MEDIA_MULTI_DEC
+				gvs->frame_dur = hevc->frame_dur;
+#endif
 			}
 
 			if (hevc->video_signal_type !=
@@ -10032,8 +9464,9 @@ force_output:
 #endif
 	} else {
 		/* skip, search next start code */
-		hevc->gvs->drop_frame_count++;
-
+#ifndef CONFIG_AMLOGIC_MEDIA_MULTI_DEC
+		gvs->drop_frame_count++;
+#endif
 		WRITE_VREG(HEVC_WAIT_FLAG, READ_VREG(HEVC_WAIT_FLAG) & (~0x2));
 			hevc->skip_flag = 1;
 		WRITE_VREG(HEVC_DEC_STATUS_REG,	HEVC_ACTION_DONE);
@@ -10496,24 +9929,25 @@ int vh265_dec_status(struct vdec_info *vstatus)
 		vstatus->frame_rate = 96000 / hevc->frame_dur;
 	else
 		vstatus->frame_rate = -1;
-	vstatus->error_count = hevc->gvs->error_frame_count;
+	vstatus->error_count = 0;
 	vstatus->status = hevc->stat | hevc->fatal_error;
-	vstatus->bit_rate = hevc->gvs->bit_rate;
+#ifndef CONFIG_AMLOGIC_MEDIA_MULTI_DEC
+	vstatus->bit_rate = gvs->bit_rate;
 	vstatus->frame_dur = hevc->frame_dur;
-	if (hevc->gvs) {
-		vstatus->bit_rate = hevc->gvs->bit_rate;
-		vstatus->frame_data = hevc->gvs->frame_data;
-		vstatus->total_data = hevc->gvs->total_data;
-		vstatus->frame_count = hevc->gvs->frame_count;
-		vstatus->error_frame_count = hevc->gvs->error_frame_count;
-		vstatus->drop_frame_count = hevc->gvs->drop_frame_count;
-		vstatus->samp_cnt = hevc->gvs->samp_cnt;
-		vstatus->offset = hevc->gvs->offset;
+	if (gvs) {
+		vstatus->bit_rate = gvs->bit_rate;
+		vstatus->frame_data = gvs->frame_data;
+		vstatus->total_data = gvs->total_data;
+		vstatus->frame_count = gvs->frame_count;
+		vstatus->error_frame_count = gvs->error_frame_count;
+		vstatus->drop_frame_count = gvs->drop_frame_count;
+		vstatus->total_data = gvs->total_data;
+		vstatus->samp_cnt = gvs->samp_cnt;
+		vstatus->offset = gvs->offset;
 	}
-
 	snprintf(vstatus->vdec_name, sizeof(vstatus->vdec_name),
 		"%s", DRIVER_NAME);
-	//vstatus->ratio_control = hevc->ratio_control;
+#endif
 	return 0;
 }
 
@@ -10523,15 +9957,13 @@ int vh265_set_isreset(struct vdec_s *vdec, int isreset)
 	return 0;
 }
 
-static int vh265_vdec_info_init(struct hevc_state_s  *hevc)
+static int vh265_vdec_info_init(void)
 {
-	hevc->gvs = kzalloc(sizeof(struct vdec_info), GFP_KERNEL);
-	//pr_err("[%s line %d] hevc->gvs=0x%p operation\n",__func__, __LINE__, hevc->gvs);
-	if (NULL == hevc->gvs) {
+	gvs = kzalloc(sizeof(struct vdec_info), GFP_KERNEL);
+	if (NULL == gvs) {
 		pr_info("the struct of vdec status malloc failed.\n");
 		return -ENOMEM;
 	}
-	vdec_set_vframe_comm(hw_to_vdec(hevc), DRIVER_NAME);
 	return 0;
 }
 
@@ -10716,7 +10148,9 @@ static int vh265_local_init(struct hevc_state_s *hevc)
 	hevc->frame_dur =
 		(hevc->vh265_amstream_dec_info.rate ==
 		 0) ? 3600 : hevc->vh265_amstream_dec_info.rate;
-
+#ifndef CONFIG_AMLOGIC_MEDIA_MULTI_DEC
+	gvs->frame_dur = hevc->frame_dur;
+#endif
 	if (hevc->frame_width && hevc->frame_height)
 		hevc->frame_ar = hevc->frame_height * 0x100 / hevc->frame_width;
 
@@ -11091,10 +10525,8 @@ static int vh265_stop(struct hevc_state_s *hevc)
 	uninit_mmu_buffers(hevc);
 	amhevc_disable();
 
-	//pr_err("[%s line %d] hevc->gvs=0x%p operation\n",__func__, __LINE__, hevc->gvs);
-	if (hevc->gvs)
-		kfree(hevc->gvs);
-	hevc->gvs = NULL;
+	kfree(gvs);
+	gvs = NULL;
 
 	return 0;
 }
@@ -12063,8 +11495,6 @@ static void run(struct vdec_s *vdec, unsigned long mask,
 		r = hevc->chunk->size +
 			(hevc->chunk->offset & (VDEC_FIFO_ALIGN - 1));
 		hevc->decode_size = r;
-		if (vdec->mvfrm)
-			vdec->mvfrm->frame_size = hevc->chunk->size;
 	}
 #ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_DOLBYVISION
 	else {
@@ -12086,8 +11516,6 @@ static void run(struct vdec_s *vdec, unsigned long mask,
 	mod_timer(&hevc->timer, jiffies);
 	hevc->stat |= STAT_TIMER_ARM;
 	hevc->stat |= STAT_ISR_REG;
-	if (vdec->mvfrm)
-		vdec->mvfrm->hw_decode_start = local_clock();
 	amhevc_start();
 	hevc->stat |= STAT_VDEC_RUN;
 }
@@ -12155,7 +11583,6 @@ static int amvdec_h265_probe(struct platform_device *pdev)
 	hevc->uninit_list = 0;
 	hevc->fatal_error = 0;
 	hevc->show_frame_num = 0;
-	hevc->frameinfo_enable = 1;
 #ifdef MULTI_INSTANCE_SUPPORT
 	hevc->platform_dev = pdev;
 	platform_set_drvdata(pdev, pdata);
@@ -12237,7 +11664,7 @@ static int amvdec_h265_probe(struct platform_device *pdev)
 		workaround_enable &= ~3;
 #endif
 	hevc->cma_dev = pdata->cma_dev;
-	vh265_vdec_info_init(hevc);
+	vh265_vdec_info_init();
 
 #ifdef MULTI_INSTANCE_SUPPORT
 	pdata->private = hevc;
@@ -12503,12 +11930,10 @@ static int ammvdec_h265_probe(struct platform_device *pdev)
 	hevc->index = pdev->id;
 	hevc->m_ins_flag = 1;
 
-	if (pdata->use_vfm_path) {
+	if (pdata->use_vfm_path)
 		snprintf(pdata->vf_provider_name,
 		VDEC_PROVIDER_NAME_SIZE,
 			VFM_DEC_PROVIDER_NAME);
-		hevc->frameinfo_enable = 1;
-	}
 #ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_DOLBYVISION
 	else if (vdec_dual(pdata)) {
 		struct hevc_state_s *hevc_pair = NULL;
@@ -12655,7 +12080,6 @@ static int ammvdec_h265_probe(struct platform_device *pdev)
 		hevc->double_write_mode);
 
 	hevc->cma_dev = pdata->cma_dev;
-	vh265_vdec_info_init(hevc);
 
 	if (vh265_init(pdata) < 0) {
 		hevc_print(hevc, 0,

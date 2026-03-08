@@ -100,16 +100,6 @@ static DEFINE_SPINLOCK(vdec_spin_lock);
 #define HEVC_TEST_LIMIT 100
 #define GXBB_REV_A_MINOR 0xA
 
-#define PRINT_FRAME_INFO 1
-#define DISABLE_FRAME_INFO 2
-
-static int frameinfo_flag = 0;
-//static int path_debug = 0;
-
-static int enable_mvdec_info = 1;
-
-int decode_underflow = 0;
-
 #define CANVAS_MAX_SIZE (AMVDEC_CANVAS_MAX1 - AMVDEC_CANVAS_START_INDEX + 1 + AMVDEC_CANVAS_MAX2 + 1)
 
 struct am_reg {
@@ -778,12 +768,6 @@ struct vdec_s *vdec_create(struct stream_port_s *port,
 			vdec->master = master;
 			master->slave = vdec;
 			master->sched = 1;
-		}
-		if (enable_mvdec_info) {
-			vdec->mvfrm = (struct vdec_frames_s *)
-				vzalloc(sizeof(struct vdec_frames_s));
-			if (!vdec->mvfrm)
-				pr_err("vzalloc: vdec_frames_s failed\n");
 		}
 	}
 
@@ -1704,8 +1688,6 @@ int vdec_destroy(struct vdec_s *vdec)
 	vdec_profile_flush(vdec);
 #endif
 	ida_simple_remove(&vdec_core->ida, vdec->id);
-	if (vdec->mvfrm)
-		vfree(vdec->mvfrm);
 	vfree(vdec);
 
 	atomic_dec(&vdec_core->vdec_nr);
@@ -2061,7 +2043,6 @@ void vdec_release(struct vdec_s *vdec)
 	platform_device_unregister(vdec->dev);
 	pr_debug("vdec_release instance %p, total %d\n", vdec,
 		atomic_read(&vdec_core->vdec_nr));
-
 	vdec_destroy(vdec);
 
 	mutex_lock(&vdec_mutex);
@@ -3622,27 +3603,6 @@ static ssize_t clock_level_show(struct class *class,
 	return ret;
 }
 
-static ssize_t enable_mvdec_info_show(struct class *cla,
-				  struct class_attribute *attr, char *buf)
-{
-	return sprintf(buf, "%d\n", enable_mvdec_info);
-}
-
-static ssize_t enable_mvdec_info_store(struct class *cla,
-				   struct class_attribute *attr,
-				   const char *buf, size_t count)
-{
-	int r;
-	int val;
-
-	r = kstrtoint(buf, 0, &val);
-	if (r < 0)
-		return -EINVAL;
-	enable_mvdec_info = val;
-
-	return count;
-}
-
 static ssize_t store_poweron_clock_level(struct class *class,
 		struct class_attribute *attr,
 		const char *buf, size_t size)
@@ -4289,8 +4249,6 @@ static struct class_attribute vdec_class_attrs[] = {
 	__ATTR_RO(amrisc_regs),
 	__ATTR_RO(dump_trace),
 	__ATTR_RO(clock_level),
-	__ATTR(enable_mvdec_info, S_IRUGO | S_IWUSR | S_IWGRP,
-	enable_mvdec_info_show, enable_mvdec_info_store),
 	__ATTR(poweron_clock_level, S_IRUGO | S_IWUSR | S_IWGRP,
 	show_poweron_clock_level, store_poweron_clock_level),
 	__ATTR(dump_risc_mem, S_IRUGO | S_IWUSR | S_IWGRP,
@@ -4517,110 +4475,6 @@ static int __init vdec_mem_setup(struct reserved_mem *rmem)
 	return 0;
 }
 
-
-void vdec_set_vframe_comm(struct vdec_s *vdec, char *n)
-{
-	struct vdec_frames_s *mvfrm = vdec->mvfrm;
-
-	if (!mvfrm)
-		return;
-
-	mvfrm->comm.vdec_id = vdec->id;
-
-	snprintf(mvfrm->comm.vdec_name, sizeof(mvfrm->comm.vdec_name)-1,
-		"%s", n);
-	mvfrm->comm.vdec_type = vdec->type;
-}
-EXPORT_SYMBOL(vdec_set_vframe_comm);
-
-void vdec_fill_vdec_frame(struct vdec_s *vdec, struct vframe_qos_s *vframe_qos,
-				struct vdec_info *vinfo,struct vframe_s *vf,
-				u32 hw_dec_time)
-{
-	u32 i;
-	struct vframe_counter_s *fifo_buf;
-	struct vdec_frames_s *mvfrm = vdec->mvfrm;
-
-	if (!mvfrm)
-		return;
-	fifo_buf = mvfrm->fifo_buf;
-
-	/* assume fps==60,mv->wr max value can support system running 828 days,
-	 this is enough for us */
-	i = mvfrm->wr & (NUM_FRAME_VDEC-1); //find the slot num in fifo_buf
-	mvfrm->fifo_buf[i].decode_time_cost = hw_dec_time;
-	if (vframe_qos)
-		memcpy(&fifo_buf[i].qos, vframe_qos, sizeof(struct vframe_qos_s));
-	if (vinfo) {
-		memcpy(&fifo_buf[i].frame_width, &vinfo->frame_width,
-		        ((char*)&vinfo->reserved[0] - (char*)&vinfo->frame_width));
-	}
-	if (vf) {
-		fifo_buf[i].vf_type = vf->type;
-		fifo_buf[i].signal_type = vf->signal_type;
-		fifo_buf[i].pts = vf->pts;
-		fifo_buf[i].pts_us64 = vf->pts_us64;
-	}
-	mvfrm->wr++;
-}
-EXPORT_SYMBOL(vdec_fill_vdec_frame);
-
-/* In this function,if we use copy_to_user, we may encounter sleep,
-which may block the vdec_fill_vdec_frame,this is not acceptable.
-So, we should use a tmp buffer(passed by caller) to get the content */
-u32  vdec_get_frame_vdec(struct vdec_s *vdec,  struct vframe_counter_s *tmpbuf)
-{
-	u32 toread = 0;
-	u32 slot_rd;
-	struct vframe_counter_s *fifo_buf = NULL;
-	struct vdec_frames_s *mvfrm = NULL;
-
-	/*
-	switch (version) {
-	case version_1:
-		f1();
-	case version_2:
-		f2();
-	default:
-		break;
-	}
-	*/
-
-	if (!vdec)
-		return 0;
-	mvfrm = vdec->mvfrm;
-	if (!mvfrm)
-		return 0;
-
-	fifo_buf = &mvfrm->fifo_buf[0];
-
-	toread = mvfrm->wr - mvfrm->rd;
-	if (toread) {
-		if (toread >= NUM_FRAME_VDEC - QOS_FRAME_NUM) {
-			/* round the fifo_buf length happens, give QOS_FRAME_NUM for buffer */
-			mvfrm->rd = mvfrm->wr - (NUM_FRAME_VDEC - QOS_FRAME_NUM);
-		}
-
-		if (toread >= QOS_FRAME_NUM) {
-			toread = QOS_FRAME_NUM; //by default, we use this num
-		}
-
-		slot_rd = mvfrm->rd &( NUM_FRAME_VDEC-1); //In this case it equals to x%y
-		if (slot_rd + toread <= NUM_FRAME_VDEC) {
-			memcpy(tmpbuf, &fifo_buf[slot_rd], toread*sizeof(struct vframe_counter_s));
-		} else {
-			u32 exeed;
-			exeed = slot_rd + toread - NUM_FRAME_VDEC;
-			memcpy(tmpbuf, &fifo_buf[slot_rd], (NUM_FRAME_VDEC - slot_rd)*sizeof(struct vframe_counter_s));
-			memcpy(&tmpbuf[NUM_FRAME_VDEC-slot_rd], &fifo_buf[0], exeed*sizeof(struct vframe_counter_s));
-		}
-
-		mvfrm->rd += toread;
-	}
-	return toread;
-}
-EXPORT_SYMBOL(vdec_get_frame_vdec);
-
 RESERVEDMEM_OF_DECLARE(vdec, "amlogic, vdec-memory", vdec_mem_setup);
 /*
 uint force_hevc_clock_cntl;
@@ -4638,9 +4492,6 @@ module_param(parallel_decode, int, 0664);
 module_param(fps_detection, int, 0664);
 module_param(fps_clear, int, 0664);
 
-module_param(frameinfo_flag, int, 0664);
-MODULE_PARM_DESC(frameinfo_flag,
-				"\n frameinfo_flag\n");
 /*
 *module_init(vdec_module_init);
 *module_exit(vdec_module_exit);
