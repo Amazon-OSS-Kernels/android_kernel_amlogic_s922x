@@ -24,9 +24,11 @@
 /* Schema name: raventhermal */
 #define METRICS_THERMAL_SCHEMA_ID "42da/2/01330401"
 
-#define METRICS_THERMISTOR_SCHEMA_ID "2dvw/2/03330401"
-
 #define MINERVA_METRICS_PREDEFINED_FIELDS "_deviceId=;SY,_softwareVersion=;SY,_platform=;SY,_model=;SY,_deviceType=;SY,_countryOfResidence=;SY,"
+
+#define METRICS_THERMISTOR_GROUP_ID "o3cc69de"
+#define METRICS_THERMISTOR_SCHEMA_ID "sk77/2/03330430"
+#define MINERVA_THERMISTOR_PREDEFINED_REQUIRED_FIELDS "_deviceId=;SY,_deviceType=;SY,_softwareVersion=;SY,_platform=;SY,_marketPlaceId=;SY,_countryOfResidence=;SY,_otaGroupName=;SY,_osFileTag=;SY"
 #endif
 
 typedef enum {
@@ -69,7 +71,7 @@ int log_timer_to_vitals(enum android_log_priority priority,
 int log_to_metrics(enum android_log_priority priority,
         const char *domain, char *logmsg);
 
-int log_counter_to_vitals(enum android_log_priority priority,
+int log_counter_to_vitals_v2(enum android_log_priority priority,
 		const char *group_id, const char *schema_id,
 		const char *domain, const char *program,
                 const char *source, const char *key,
@@ -77,7 +79,7 @@ int log_counter_to_vitals(enum android_log_priority priority,
 		const char *metadata, vitals_type type,
 		const char *dimensions, const char *annotations);
 
-int log_timer_to_vitals(enum android_log_priority priority,
+int log_timer_to_vitals_v2(enum android_log_priority priority,
 		const char *group_id, const char *schema_id,
 		const char *domain, const char *program,
                 const char *source, const char *key, long timer_value,

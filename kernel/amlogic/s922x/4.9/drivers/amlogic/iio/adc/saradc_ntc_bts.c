@@ -321,10 +321,11 @@ int ntc_bts_get_hw_temp(int index, unsigned long *temp)
 		metrics_cnt++;
 	if ((METRICSCOUNT <= metrics_cnt) && (metrics_cnt < METRICSCOUNT+ADC_NUM)){
 		snprintf(buf, THERMO_METRICS_STR_LEN,
-			"%s:%s:100:%sthermistor%d=%d;IN:us-east-1",
-			METRICS_THERMAL_GROUP_ID,
+				"%s:%s:100:%s,program=ThermalEvent;SY,operation=tmon;SY,"
+				"key=thermistor%d;SY,value=%d;FL:us-east-1",
+			METRICS_THERMISTOR_GROUP_ID,
 			METRICS_THERMISTOR_SCHEMA_ID,
-			MINERVA_METRICS_PREDEFINED_FIELDS,
+			MINERVA_THERMISTOR_PREDEFINED_REQUIRED_FIELDS,
 			index,
 			t_ret);
 		log_to_metrics(ANDROID_LOG_INFO, "ThermalEvent", buf);

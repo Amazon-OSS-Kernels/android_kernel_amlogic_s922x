@@ -314,7 +314,7 @@ EXPORT_SYMBOL(log_timer_to_vitals);
 
 #if IS_ENABLED(CONFIG_AMAZON_MINERVA_METRICS_LOG)
 /**
- * log_counter_to_vitals - add a counter message to Minerva vitals log buffer
+ * log_counter_to_vitals_v2 - add a counter message to Minerva vitals log buffer
  * @priority:   the Android priority of the message
  * @group_id:   the Group Id of vitals Minerva
  * @schema_id:  the Schema Id of vitals Minerva
@@ -330,7 +330,7 @@ EXPORT_SYMBOL(log_timer_to_vitals);
  * @annotations:the annotations key of log
  * @Returns:    0 on success, error code on failure
  */
-int log_counter_to_vitals(enum android_log_priority priority,
+int log_counter_to_vitals_v2(enum android_log_priority priority,
 			const char *group_id, const char *schema_id,
 			const char *domain, const char *program,
 			const char *source, const char *key,
@@ -397,10 +397,10 @@ int log_counter_to_vitals(enum android_log_priority priority,
 
 	return log_to_vitals(priority, domain, str);
 }
-EXPORT_SYMBOL_GPL(log_counter_to_vitals);
+EXPORT_SYMBOL_GPL(log_counter_to_vitals_v2);
 
 /**
- * minerva_timer_to_vitals - add a timer message to minerva vitals log buffer
+ * minerva_timer_to_vitals_v2 - add a timer message to minerva vitals log buffer
  * @priority:   the Android priority of the message
  * @group_id:   the Group Id of vitals Minerva
  * @schema_id:  the Schema Id of vitals Minerva
@@ -415,7 +415,7 @@ EXPORT_SYMBOL_GPL(log_counter_to_vitals);
  * @annotations:the annotations key of log
  * @Returns:    0 on success, error code on failure
  */
-int log_timer_to_vitals(enum android_log_priority priority,
+int log_timer_to_vitals_v2(enum android_log_priority priority,
 			const char *group_id, const char *schema_id,
 			const char *domain, const char *program,
 			const char *source, const char *key,
@@ -477,7 +477,7 @@ int log_timer_to_vitals(enum android_log_priority priority,
 
 	return log_to_vitals(priority, domain, str);
 }
-EXPORT_SYMBOL_GPL(log_timer_to_vitals);
+EXPORT_SYMBOL_GPL(log_timer_to_vitals_v2);
 #endif
 
 static struct amazon_logger *get_log_from_minor(int minor)
