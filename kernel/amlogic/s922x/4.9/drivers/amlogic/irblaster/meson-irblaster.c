@@ -50,9 +50,11 @@
 #define EVT_HWADC_LOW 140
 
 
+#ifdef CONFIG_AMAZON_METRICS_LOG
 static char jackdetect_flag = (char) 0;
 static char jack_fault_detect_flag = (char) 0;
 static char handlerinit = (char) 0;
+#endif
 
 static int debug_enable;
 static DEFINE_MUTEX(blaster_mutex);
@@ -488,8 +490,10 @@ static irqreturn_t ir_detect_handler(int irq, void *data)
 static irqreturn_t ir_fault_detect_handler(int irq, void *data)
 {
 
+#ifdef CONFIG_AMAZON_METRICS_LOG
 	if(handlerinit)
 		jack_fault_detect_flag = 1;
+#endif
 	return IRQ_HANDLED;
 }
 

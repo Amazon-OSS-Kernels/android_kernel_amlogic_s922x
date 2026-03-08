@@ -50,9 +50,6 @@ static int metrics_init;
 #define LOGGER_ENTRY_MAX_PAYLOAD 4076
 #define AMAZON_METRICS_BUF_SIZE (16 * 1024)
 #define AMAZON_VITALS_BUF_SIZE (128 * 1024)
-#if IS_ENABLED(CONFIG_AMAZON_MINERVA_METRICS_LOG)
-#define MINERVA_LOG_MAX_SIZE 4096
-#endif
 
 struct iovec {
 	void __user *iov_base;
@@ -162,7 +159,6 @@ static int logger_kernel_write(struct ring_buffer *buf,
 	return 0;
 }
 
-#if IS_ENABLED(CONFIG_AMAZON_METRICS_LOG) || IS_ENABLED(CONFIG_AMAZON_MINERVA_METRICS_LOG)
 /**
  * log_to_metrics - add a metric message to metrics log buffer
  * @priority: the Android priority of the message
@@ -202,7 +198,6 @@ int log_to_metrics(enum android_log_priority priority,
 	return ret;
 }
 EXPORT_SYMBOL(log_to_metrics);
-#endif
 
 static int log_to_vitals(enum android_log_priority priority,
 	const char *domain, const char *log_msg)
@@ -229,7 +224,6 @@ static int log_to_vitals(enum android_log_priority priority,
 	return ret;
 }
 
-#if IS_ENABLED(CONFIG_AMAZON_METRICS_LOG)
 /**
  * log_counter_to_vitals - add a counter message to vitals log buffer
  * @priority:	the Android priority of the message
@@ -310,175 +304,7 @@ int log_timer_to_vitals(enum android_log_priority priority,
 	return log_to_vitals(priority, domain, str);
 }
 EXPORT_SYMBOL(log_timer_to_vitals);
-#endif
 
-#if IS_ENABLED(CONFIG_AMAZON_MINERVA_METRICS_LOG)
-/**
- * log_counter_to_vitals_v2 - add a counter message to Minerva vitals log buffer
- * @priority:   the Android priority of the message
- * @group_id:   the Group Id of vitals Minerva
- * @schema_id:  the Schema Id of vitals Minerva
- * @domain:     the domain of this message belong to
- * @program:    the vital record category name
- * @source:     the vital name
- * @key:        the counter name
- * @counter_value:the counter value
- * @unit:	the unit of counter_value
- * @metadata:   the metadata info
- * @type:       the type of vitals
- * @dimensions: the dimensions key of log
- * @annotations:the annotations key of log
- * @Returns:    0 on success, error code on failure
- */
-int log_counter_to_vitals_v2(enum android_log_priority priority,
-			const char *group_id, const char *schema_id,
-			const char *domain, const char *program,
-			const char *source, const char *key,
-			long counter_value, const char *unit,
-			const char *metadata, vitals_type type,
-			const char *dimensions, const char *annotations)
-{
-	char str[VITAL_ENTRY_MAX_PAYLOAD];
-	char metadata_msg[VITAL_ENTRY_MAX_PAYLOAD];
-	size_t metadata_length = 0;
-
-	/*
-	 * metadata format metadata=[(metadata)]!{
-	 * "d"#{"groupId"$"(group_id)"#"schemaId"$"(schema_id)"
-	 * [(dimensions)]}["m"#{(annotations)}]}
-	 */
-	if (metadata && strlen(metadata))
-		metadata_length += snprintf(metadata_msg,
-			VITAL_ENTRY_MAX_PAYLOAD, ",metadata=%s!{", metadata);
-	else
-		metadata_length += snprintf(metadata_msg,
-			VITAL_ENTRY_MAX_PAYLOAD, ",metadata=!{");
-
-	if (dimensions && strlen(dimensions))
-		metadata_length += snprintf(&metadata_msg[metadata_length],
-			VITAL_ENTRY_MAX_PAYLOAD - metadata_length,
-			"\"d\"#{\"groupId\"#\"%s\"$\"schemaId\"#\"%s\"$%s}",
-			group_id, schema_id, dimensions);
-	else
-		metadata_length += snprintf(&metadata_msg[metadata_length],
-			VITAL_ENTRY_MAX_PAYLOAD - metadata_length,
-			"\"d\"#{\"groupId\"#\"%s\"$\"schemaId\"#\"%s\"}",
-			group_id, schema_id);
-
-	if (annotations && strlen(annotations))
-		metadata_length += snprintf(&metadata_msg[metadata_length],
-			VITAL_ENTRY_MAX_PAYLOAD - metadata_length,
-			"$\"m\"#{%s}};DV;1", annotations);
-	else
-		metadata_length += snprintf(&metadata_msg[metadata_length],
-			VITAL_ENTRY_MAX_PAYLOAD - metadata_length,
-			"};DV;1");
-
-	/*
-	 * format (program):(source):type=(type);DV;1,
-	 * [key=(key);DV;1,]counter=(counter_value);CT;1,
-	 * unit=(unit);DV;1,metadata=(metadata_msg);DV;1:HI
-	 */
-	if (key) {
-		snprintf(str, VITAL_ENTRY_MAX_PAYLOAD,
-			"%s:%s:type=%d;DV;1,key=%s;DV;1,"
-			"counter=%ld;CT;1,unit=%s;DV;1%s:HI",
-			program, source,
-			type, key, counter_value, unit,
-			metadata_msg);
-	} else {
-		snprintf(str, VITAL_ENTRY_MAX_PAYLOAD,
-			"%s:%s:type=%d;DV;1,"
-			"counter=%ld;CT;1,unit=%s;DV;1%s:HI",
-			program, source, type,
-			counter_value, unit,
-			metadata_msg);
-	}
-
-	return log_to_vitals(priority, domain, str);
-}
-EXPORT_SYMBOL_GPL(log_counter_to_vitals_v2);
-
-/**
- * minerva_timer_to_vitals_v2 - add a timer message to minerva vitals log buffer
- * @priority:   the Android priority of the message
- * @group_id:   the Group Id of vitals Minerva
- * @schema_id:  the Schema Id of vitals Minerva
- * @domain:     the domain of this message belong to
- * @program:    the vital record category name
- * @source:     the vital name
- * @key:        the timer name
- * @timer_value:the timer value
- * @unit:       unit for the timer
- * @type:       the type of vitals.
- * @dimensions: the dimensions key of log
- * @annotations:the annotations key of log
- * @Returns:    0 on success, error code on failure
- */
-int log_timer_to_vitals_v2(enum android_log_priority priority,
-			const char *group_id, const char *schema_id,
-			const char *domain, const char *program,
-			const char *source, const char *key,
-			long timer_value, const char *unit, vitals_type type,
-			const char *dimensions, const char *annotations)
-{
-	char str[VITAL_ENTRY_MAX_PAYLOAD];
-	char metadata_msg[VITAL_ENTRY_MAX_PAYLOAD];
-	size_t metadata_length = 0;
-
-	/*
-	 * metadata format metadata=!{"d"#{
-	 * "groupId"$"(group_id)"#"schemaId"$"(schema_id)"
-	 * [(dimensions)]}["m"#{(annotations)}]}
-	 */
-	if (dimensions && strlen(dimensions))
-		metadata_length += snprintf(&metadata_msg[metadata_length],
-			VITAL_ENTRY_MAX_PAYLOAD - metadata_length,
-			",metadata=!{"
-			"\"d\"#{\"groupId\"#\"%s\"$\"schemaId\"#\"%s\"$%s}",
-			group_id, schema_id, dimensions);
-	else
-		metadata_length += snprintf(&metadata_msg[metadata_length],
-			VITAL_ENTRY_MAX_PAYLOAD - metadata_length,
-			",metadata=!{"
-			"\"d\"#{\"groupId\"#\"%s\"$\"schemaId\"#\"%s\"}",
-			group_id, schema_id);
-
-	if (annotations && strlen(annotations))
-		metadata_length += snprintf(&metadata_msg[metadata_length],
-			VITAL_ENTRY_MAX_PAYLOAD - metadata_length,
-			"$\"m\"#{%s}};DV;1", annotations);
-	else
-		metadata_length += snprintf(&metadata_msg[metadata_length],
-			VITAL_ENTRY_MAX_PAYLOAD - metadata_length,
-			"};DV;1");
-
-	/*
-	 * format (program):(source):type=(type);DV;1,
-	 * [key=(key);DV;1,]timer=(timer_value);TI;1,
-	 * unit=(unit);DV;1,metadata=(metadata_msg);DV;1:HI
-	 */
-	if (key) {
-		snprintf(str, VITAL_ENTRY_MAX_PAYLOAD,
-			"%s:%s:type=%d;DV;1,key=%s;DV;1,"
-			"timer=%ld;TI;1,unit=%s;DV;1%s:HI",
-			program, source, type,
-			key, timer_value, unit,
-			metadata_msg);
-
-	} else {
-		snprintf(str, VITAL_ENTRY_MAX_PAYLOAD,
-			"%s:%s:type=%d;DV;1,"
-			"timer=%ld;TI;1,unit=%s;DV;1%s:HI",
-			program, source, type,
-			timer_value, unit,
-			metadata_msg);
-	}
-
-	return log_to_vitals(priority, domain, str);
-}
-EXPORT_SYMBOL_GPL(log_timer_to_vitals_v2);
-#endif
 
 static struct amazon_logger *get_log_from_minor(int minor)
 {
