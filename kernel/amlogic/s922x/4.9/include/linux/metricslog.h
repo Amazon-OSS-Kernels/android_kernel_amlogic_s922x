@@ -15,6 +15,22 @@
 #ifndef _LINUX_METRICSLOG_H
 #define _LINUX_METRICSLOG_H
 
+#if IS_ENABLED(CONFIG_AMAZON_MINERVA_METRICS_LOG)
+/* Group ID */
+/* Group name: smpmetrics*/
+#define METRICS_THERMAL_GROUP_ID "gp74dcnv"
+
+/* Schema ID */
+/* Schema name: raventhermal */
+#define METRICS_THERMAL_SCHEMA_ID "42da/2/01330401"
+
+#define MINERVA_METRICS_PREDEFINED_FIELDS "_deviceId=;SY,_softwareVersion=;SY,_platform=;SY,_model=;SY,_deviceType=;SY,_countryOfResidence=;SY,"
+
+#define METRICS_THERMISTOR_GROUP_ID "o3cc69de"
+#define METRICS_THERMISTOR_SCHEMA_ID "sk77/2/03330430"
+#define MINERVA_THERMISTOR_PREDEFINED_REQUIRED_FIELDS "_deviceId=;SY,_deviceType=;SY,_softwareVersion=;SY,_platform=;SY,_marketPlaceId=;SY,_countryOfResidence=;SY,_otaGroupName=;SY,_osFileTag=;SY"
+#endif
+
 typedef enum {
 	VITALS_NORMAL = 0,
 	VITALS_FGTRACKING,
@@ -49,21 +65,28 @@ int log_timer_to_vitals(enum android_log_priority priority,
 	const char *domain, const char *program,
 	const char *source, const char *key,
 	long timer_value, const char *unit, vitals_type type);
-
-#else
-int log_to_metrics(enum android_log_priority priority,
-	const char *domain, char *logmsg) { return -1; };
-
-int log_counter_to_vitals(enum android_log_priority priority,
-	const char *domain, const char *program,
-	const char *source, const char *key,
-	long counter_value, const char *unit,
-	const char *metadata, vitals_type type) { return -1; };
-
-int log_timer_to_vitals(enum android_log_priority priority,
-	const char *domain, const char *program,
-	const char *source, const char *key,
-	long timer_value, const char *unit, vitals_type type) { return -1; };
 #endif /* CONFIG_AMAZON_METRICS_LOG */
+
+#if IS_ENABLED(CONFIG_AMAZON_MINERVA_METRICS_LOG)
+int log_to_metrics(enum android_log_priority priority,
+        const char *domain, char *logmsg);
+
+int log_counter_to_vitals_v2(enum android_log_priority priority,
+		const char *group_id, const char *schema_id,
+		const char *domain, const char *program,
+                const char *source, const char *key,
+		long counter_value, const char *unit,
+		const char *metadata, vitals_type type,
+		const char *dimensions, const char *annotations);
+
+int log_timer_to_vitals_v2(enum android_log_priority priority,
+		const char *group_id, const char *schema_id,
+		const char *domain, const char *program,
+                const char *source, const char *key, long timer_value,
+		const char *unit, vitals_type type,
+		const char *dimensions, const char *annotations);
+
+#endif /* CONFIG_AMAZON_MINRVA_METRICS_LOG */
+
 
 #endif /* _LINUX_METRICSLOG_H */

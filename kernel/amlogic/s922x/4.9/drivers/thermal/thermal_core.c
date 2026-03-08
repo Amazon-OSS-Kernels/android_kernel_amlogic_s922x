@@ -49,12 +49,12 @@
 #include <linux/sign_of_life.h>
 #endif
 
-#ifdef CONFIG_AMAZON_METRICS_LOG
+#if IS_ENABLED(CONFIG_AMAZON_METRICS_LOG) || IS_ENABLED(CONFIG_AMAZON_MINERVA_METRICS_LOG)
 #include <linux/metricslog.h>
 #ifndef THERMAL_METRICS_STR_LEN
-#define THERMAL_METRICS_STR_LEN 128
+#define THERMAL_METRICS_STR_LEN 320
 static struct timespec prev_time[THERMAL_MAX_TRIPS];
-static struct timespec trip_start_time[THERMAL_MAX_TRIPS];
+//static struct timespec trip_start_time[THERMAL_MAX_TRIPS];
 #define VIRTUAL_SENSOR "board_thermal"
 #endif
 #endif
@@ -520,7 +520,9 @@ static bool can_notify(struct thermal_zone_device *tz,
 static void set_shutdown_metrics(struct thermal_zone_device *tz)
 {
 	/*This is up here because ISO C90 forbids mixed declarations and code*/
+#ifdef CONFIG_AMAZON_METRICS_LOG
 	char buf[THERMAL_METRICS_STR_LEN + 1];
+#endif
 
 #ifdef CONFIG_AMAZON_SIGN_OF_LIFE
 	if (!strncmp(tz->type, "soc_thermal", sizeof("soc_thermal") - 1))
@@ -774,8 +776,8 @@ EXPORT_SYMBOL_GPL(thermal_zone_set_trips);
 static void update_temperature(struct thermal_zone_device *tz)
 {
 	int temp, ret;
-#ifdef CONFIG_AMAZON_METRICS_LOG
-	char buf[THERMAL_METRICS_STR_LEN + 1];
+#if IS_ENABLED(CONFIG_AMAZON_METRICS_LOG) || IS_ENABLED(CONFIG_AMAZON_MINERVA_METRICS_LOG)
+	char buf[THERMAL_METRICS_STR_LEN];
 	struct timespec  current_time;
 	struct timespec  delta_time;
 #endif
@@ -794,14 +796,17 @@ static void update_temperature(struct thermal_zone_device *tz)
 	tz->temperature = temp;
 	mutex_unlock(&tz->lock);
 
-#ifdef CONFIG_AMAZON_METRICS_LOG
+#if IS_ENABLED(CONFIG_AMAZON_METRICS_LOG) || IS_ENABLED(CONFIG_AMAZON_MINERVA_METRICS_LOG)
 	getnstimeofday(&current_time);
 	delta_time = timespec_sub(current_time, prev_time[tz->id]);
 
-	/* periodically log the thermal value - every 15 min or 15*60 seconds*/
+	/* periodically log the thermal value - every 15 min or 15*60 seconds*/ // changed it to every min for testing only
 	if (abs(delta_time.tv_sec) >= 15*60) {
 		snprintf(buf, THERMAL_METRICS_STR_LEN,
-			"thermzone:def:%s=%d;CT;1:NR",
+			"%s:%s:100:%s%s=%d;IN:us-east-1",
+			METRICS_THERMAL_GROUP_ID,
+			METRICS_THERMAL_SCHEMA_ID,
+			MINERVA_METRICS_PREDEFINED_FIELDS,
 			tz->type,
 			tz->temperature/1000);
 		log_to_metrics(ANDROID_LOG_INFO, "ThermalEvent", buf);

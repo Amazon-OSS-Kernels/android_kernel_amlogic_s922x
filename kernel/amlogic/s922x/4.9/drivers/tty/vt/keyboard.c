@@ -1503,6 +1503,12 @@ static bool kbd_match(struct input_handler *handler, struct input_dev *dev)
 static int kbd_connect(struct input_handler *handler, struct input_dev *dev,
 			const struct input_device_id *id)
 {
+/*
+ * vt keyboard is not used in Fire TV products.
+ * kbd_connect will call uhid_open during Fire TV Remote probe.
+ * This uhid_open will mislead BT Stack to think the event hub is ready.
+ */
+#ifndef CONFIG_HID_FTV_BLEREMOTE
 	struct input_handle *handle;
 	int error;
 
@@ -1529,6 +1535,9 @@ static int kbd_connect(struct input_handler *handler, struct input_dev *dev,
  err_free_handle:
 	kfree(handle);
 	return error;
+#else
+	return -1;
+#endif
 }
 
 static void kbd_disconnect(struct input_handle *handle)
