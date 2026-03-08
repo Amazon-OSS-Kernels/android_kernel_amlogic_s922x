@@ -773,7 +773,6 @@ static void cb_getvar(struct usb_ep *ep, struct usb_request *req)
 		} else {
 			strncat(response, "yes", chars_left);
 		}
-#if 0 //remove unused code which contains vulnerability
 	} else if (!strcmp_l1("slot-successful", cmd)) {
 		char str[128];
 		strsep(&cmd, ":");
@@ -824,7 +823,6 @@ static void cb_getvar(struct usb_ep *ep, struct usb_request *req)
 			strncat(response, str_num, chars_left);
 		} else
 			strcpy(response, "FAILVariable not implemented in non ab mode");
-#endif
 	} else {
 		//error("unknown variable: %s\n", cmd);
 		strcpy(response, "FAILVariable not implemented");
