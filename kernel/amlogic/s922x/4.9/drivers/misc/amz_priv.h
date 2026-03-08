@@ -50,7 +50,7 @@ int amz_priv_trigger(int on);
 int amz_priv_timer_sysfs(int on);
 int amz_set_public_hw_pin(int gpio);
 
-#define ABC_HVT_BOARDID	10020017
+#define abc123_HVT_BOARDID	10020017
 int ishvt(int boardid);
 
 #define FLUSH_PRIV_WORKQ() do {\
