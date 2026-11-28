@@ -3871,7 +3871,6 @@ static int btmtk_usb_load_rom_patch_7668(void)
 		BTUSB_WARN("%s: send wmt reset cmd... Fail", __func__);
 		goto patch_end;
 	}
-	g_data->is_mt7668_dongle_state = BTMTK_USB_7668_DONGLE_STATE_POWER_OFF;
 
 sysram3:
 	if (load_sysram3) {
@@ -3881,6 +3880,7 @@ sysram3:
 				PATCH_INFO_SIZE + PATCH_LEN_ILM + PATCH_INFO_SIZE);
 		BTUSB_INFO("%s: loading sysram3 rom patch... Done", __func__);
 	}
+	g_data->is_mt7668_dongle_state = BTMTK_USB_7668_DONGLE_STATE_POWER_OFF;
 
 patch_end:
 	BTUSB_INFO("%s: end", __func__);

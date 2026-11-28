@@ -3252,10 +3252,11 @@ VOID wlanRemove(VOID)
 	unregister_pm_notifier(&pm_resume_notifier_func);
 #endif
 
-	//	Let the kernel stops sending data packet to wlan
-	//	Try to avoid the netdev_pick_tx crash
-
+	// sync with kernel on TX datapath,
+	// avoid race issue in __dev_queue_xmit()
+	netif_carrier_off(prDev);
 	netif_tx_disable(prDev);
+	synchronize_net();
 
 #if CFG_ENABLE_BT_OVER_WIFI
 	if (prGlueInfo->rBowInfo.fgIsNetRegistered) {
