@@ -742,4 +742,5 @@ static inline bool is_valid_scan_chnl_cnt(UINT_8 num)
 
 BOOLEAN scnFsmIsScanning(IN P_ADAPTER_T prAdapter);
 
+const char *SSID2STR(const uint8_t *ssid, uint8_t ssid_len);
 #endif /* _SCAN_H */

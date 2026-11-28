@@ -202,6 +202,14 @@ static int wifi_temp_sensor_remove(struct platform_device *pdev)
 				__func__);
 #endif
 		thermal_zone_of_sensor_unregister(&pdev->dev, info->tzd);
+
+		if (info->tdev) {
+			devm_kfree(&pdev->dev, info->tdev);
+			info->tdev = NULL;
+		}
+
+		devm_kfree(&pdev->dev, info);
+		dev_set_drvdata(&pdev->dev, NULL);
 	}
 
 	return 0;

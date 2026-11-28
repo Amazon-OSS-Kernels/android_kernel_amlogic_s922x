@@ -9759,7 +9759,7 @@ static int priv_driver_get_wow_port(IN struct net_device *prNetDev, IN char *pcC
 	INT_32 i4Argc = 0;
 	PCHAR apcArgv[WLAN_CFG_ARGV_MAX] = { 0 };
 	INT_32 u4Ret = 0, ii;
-	UINT_8 ucVer, ucProto;
+	UINT_8 ucVer = 0, ucProto = 0;
 	UINT_16 ucCount;
 	PUINT_16 pausPortArry;
 	PCHAR aucIp[2] = {"IPv4", "IPv6"};

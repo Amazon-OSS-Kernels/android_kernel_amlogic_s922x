@@ -918,6 +918,10 @@ int wlanDoIOCTL(struct net_device *prDev, struct ifreq *prIfReq, int i4Cmd)
 int wlanDoPrivIOCTL(struct net_device *prDev, struct ifreq *prIfReq,
 		void __user *prData, int i4Cmd)
 {
+	if (prData == NULL) {
+		DBGLOG(INIT, ERROR, "prData = Null\n");
+		return -EFAULT;
+	}
 	if (!prIfReq->ifr_data && prData) {
 		prIfReq->ifr_data = prData;
 	}
@@ -2218,7 +2222,11 @@ static VOID wlanNetDestroy(struct wireless_dev *prWdev)
 
 	/* Free net_device and private data, which are allocated by alloc_netdev().
 	 */
-	free_netdev(prWdev->netdev);
+	if (prWdev->netdev) {
+		free_netdev(prWdev->netdev);
+		prWdev->netdev = NULL;
+	}
+
 
 }				/* end of wlanNetDestroy() */
 
@@ -3215,7 +3223,7 @@ VOID wlanRemove(VOID)
 	ASSERT(u4WlanDevNum <= CFG_MAX_WLAN_DEVICES);
 	if (u4WlanDevNum == 0) {
 		DBGLOG(INIT, ERROR, "0 == u4WlanDevNum\n");
-		return;
+		goto WLAN_REMOVE_EXT;
 	}
 #if (CFG_ENABLE_WIFI_DIRECT && MTK_WCN_HIF_SDIO && CFG_SUPPORT_MTK_ANDROID_KK)
 	register_set_p2p_mode_handler(NULL);
@@ -3228,15 +3236,14 @@ VOID wlanRemove(VOID)
 	ASSERT(prDev);
 	if (prDev == NULL) {
 		DBGLOG(INIT, ERROR, "NULL == prDev\n");
-		return;
+		goto WLAN_REMOVE_EXT;
 	}
 
 	prGlueInfo = *((P_GLUE_INFO_T *) netdev_priv(prDev));
 	ASSERT(prGlueInfo);
 	if (prGlueInfo == NULL) {
 		DBGLOG(INIT, ERROR, "NULL == prGlueInfo\n");
-		free_netdev(prDev);
-		return;
+		goto WLAN_REMOVE_EXT;
 	}
 	g_wlan_removing = 1;
 	prAdapter = prGlueInfo->prAdapter;
@@ -3248,7 +3255,7 @@ VOID wlanRemove(VOID)
 	//	Let the kernel stops sending data packet to wlan
 	//	Try to avoid the netdev_pick_tx crash
 
-	netif_tx_stop_all_queues(prDev);
+	netif_tx_disable(prDev);
 
 #if CFG_ENABLE_BT_OVER_WIFI
 	if (prGlueInfo->rBowInfo.fgIsNetRegistered) {
@@ -3404,24 +3411,25 @@ VOID wlanRemove(VOID)
 	/* 4 <6> Unregister the card */
 	wlanNetUnregister(prDev->ieee80211_ptr);
 
-	DBGLOG(INIT, STATE, "call wlanNetDestroy\n");
-	/* 4 <7> Destroy the device */
-	wlanNetDestroy(prDev->ieee80211_ptr);
-	prDev = NULL;
-
 	tasklet_kill(&prGlueInfo->rTxCompleteTask);
 	tasklet_kill(&prGlueInfo->rRxTask);
 
-	/* 4 <8> Unregister early suspend callback */
+	/* 4 <7> Unregister early suspend callback */
 #if CFG_ENABLE_EARLY_SUSPEND
 	DBGLOG(INIT, STATE, "call glUnregisterEarlySuspend\n");
 	glUnregisterEarlySuspend(&wlan_early_suspend_desc);
 #endif
 
-	gprWdev->netdev = NULL;
-
-	/* 4 <9> Unregister notifier callback */
+	/* 4 <8> Unregister notifier callback */
 	wlanUnregisterNotifier();
+
+
+WLAN_REMOVE_EXT:
+
+	DBGLOG(INIT, STATE, "call wlanNetDestroy\n");
+	/* 4 <9> Destroy the device */
+	wlanNetDestroy(gprWdev);
+
 	g_wlan_removing = 0;
 	DBGLOG(INIT, STATE, "Remove wlan done\n");
 }				/* end of wlanRemove() */

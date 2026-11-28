@@ -108,7 +108,7 @@
 *                           P R I V A T E   D A T A
 ********************************************************************************
 */
-
+static UINT_32 u32RescheduleCnt = 0;
 /*******************************************************************************
 *                                 M A C R O S
 ********************************************************************************
@@ -2035,7 +2035,7 @@ BOOLEAN halDeAggRxPktProc(P_ADAPTER_T prAdapter, P_SDIO_RX_COALESCING_BUF_T prRx
 	P_SW_RFB_T prSwRfb = (P_SW_RFB_T) NULL;
 	PUINT_8 pucSrcAddr;
 	UINT_16 u2PktLength;
-	UINT_32 i, u4Offset;
+	UINT_32 i, u4Offset, delay;
 	BOOLEAN fgReschedule = FALSE;
 
 	QUE_T rTempFreeRfbList, rTempRxRfbList;
@@ -2062,6 +2062,7 @@ BOOLEAN halDeAggRxPktProc(P_ADAPTER_T prAdapter, P_SDIO_RX_COALESCING_BUF_T prRx
 			QUEUE_INSERT_TAIL(prTempFreeRfbList, &prSwRfb->rQueEntry);
 		}
 		fgReschedule = FALSE;
+		u32RescheduleCnt = 0;
 	}
 	KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_RX_FREE_QUE);
 
@@ -2069,6 +2070,29 @@ BOOLEAN halDeAggRxPktProc(P_ADAPTER_T prAdapter, P_SDIO_RX_COALESCING_BUF_T prRx
 		mutex_lock(&prHifInfo->rRxDeAggQueMutex);
 		QUEUE_INSERT_HEAD(&prHifInfo->rRxDeAggQueue, (P_QUE_ENTRY_T)prRxBuf);
 		mutex_unlock(&prHifInfo->rRxDeAggQueMutex);
+
+		/* delay to make main_thread have time to free SWRFB
+		 * 0~7    --> delay 0ms
+		 * 8~15   --> delay 1ms
+		 * 16~23  --> delay 2ms
+		 * ...
+		 * 56~63  --> delay 7ms (max delay)
+		 * 64~71  --> delay 0ms (repeat from begining)
+		 */
+		delay = (u32RescheduleCnt  >> 3) & 7;
+		if (delay) {
+			kalUsleep_range(delay * 1000, delay * 1000);
+		}
+		u32RescheduleCnt++;
+		if (1 == (u32RescheduleCnt & 0xF)) {
+			DBGLOG_RATELIMIT(RX, ERROR,
+				"Resch, FreeRFB:%d, AllocFail:%d, PktCnt:%u, ReschCnt:%u, delay:%u\n",
+				prRxCtrl->rFreeSwRfbList.u4NumElem,
+				prRxCtrl->rIndicatedRfbList.u4NumElem,
+				prRxBuf->u4PktCount,
+				u32RescheduleCnt,
+				delay);
+		}
 
 		/* Reschedule this work */
 		if ((prAdapter->prGlueInfo->ulFlag & GLUE_FLAG_HALT) == 0)
@@ -2160,7 +2184,6 @@ VOID halDeAggRxPktWorker(struct work_struct *work)
 		bRescheduled = halDeAggRxPktProc(prAdapter, prRxBuf);
 
 		if (bRescheduled) {
-			DBGLOG(RX, WARN, "halDeAggRxPktProc return rescheduled\n");
 			return;
 		}
 

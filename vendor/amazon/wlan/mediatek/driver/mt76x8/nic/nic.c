@@ -3364,7 +3364,7 @@ VOID nicUpdateLinkQuality(IN P_ADAPTER_T prAdapter, IN UINT_8 ucBssIndex, IN P_E
 	ASSERT(prAdapter);
 	ASSERT(prEventLinkQuality);
 
-	if (ucBssIndex > MAX_BSS_INDEX) {
+	if (ucBssIndex >= MAX_BSS_INDEX) {
 		DBGLOG(NIC, ERROR, "Invalid ucBssIndex [%d].\n", ucBssIndex);
 		return;
 	}

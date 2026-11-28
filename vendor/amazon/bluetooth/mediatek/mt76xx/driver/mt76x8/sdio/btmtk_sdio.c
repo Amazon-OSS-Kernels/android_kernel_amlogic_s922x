@@ -4188,23 +4188,6 @@ static int btmtk_sdio_probe(struct sdio_func *func,
 				sizeof(WOBLE_SETTING_FILE_NAME));
 	}
 
-	pr_debug("%s func device %X\n", __func__, card->func->device);
-	pr_debug("%s Call btmtk_sdio_register_dev\n", __func__);
-	if (btmtk_sdio_register_dev(card) < 0) {
-		pr_err("Failed to register BT device!\n");
-		return -ENODEV;
-	}
-
-	pr_debug("%s btmtk_sdio_register_dev success\n", __func__);
-
-	/* Disable the interrupts on the card */
-	btmtk_sdio_enable_host_int(card);
-	pr_debug("call btmtk_sdio_enable_host_int done\n");
-	if (btmtk_sdio_download_fw(card)) {
-		pr_err("Downloading firmware failed!\n");
-		fw_download_fail = 1;
-	}
-
 	/* Move from btmtk_fops_open() */
 	spin_lock_init(&(metabuffer.spin_lock.lock));
 	spin_lock_init(&(fwlog_metabuffer.spin_lock.lock));
@@ -4219,6 +4202,24 @@ static int btmtk_sdio_probe(struct sdio_func *func,
 	pr_debug("btmtk_add_card success\n");
 	card->priv = priv;
 	pr_debug("assign priv done\n");
+
+	pr_debug("%s func device %X\n", __func__, card->func->device);
+	pr_debug("%s Call btmtk_sdio_register_dev\n", __func__);
+	if (btmtk_sdio_register_dev(card) < 0) {
+		pr_err("Failed to register BT device!\n");
+		return -ENODEV;
+	}
+
+	pr_debug("%s btmtk_sdio_register_dev success\n", __func__);
+
+	/* Enable the interrupts on the card */
+	btmtk_sdio_enable_host_int(card);
+	pr_debug("call btmtk_sdio_enable_host_int done\n");
+	if (btmtk_sdio_download_fw(card)) {
+		pr_err("Downloading firmware failed!\n");
+		fw_download_fail = 1;
+	}
+
 	/* Initialize the interface specific function pointers */
 	priv->hw_host_to_card = btmtk_sdio_host_to_card;
 	priv->hw_process_int_status = btmtk_sdio_process_int_status;

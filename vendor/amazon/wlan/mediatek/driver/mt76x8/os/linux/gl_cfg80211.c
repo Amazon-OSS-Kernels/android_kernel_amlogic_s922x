@@ -2211,6 +2211,7 @@ int mtk_cfg80211_flush_pmksa(struct wiphy *wiphy, struct net_device *ndev)
 
 #if CFG_CHIP_RESET_SUPPORT
 	if (checkResetState()) {
+		kalMemFree(prPmkid, VIR_MEM_TYPE, 8);
 		DBGLOG(INIT, WARN, "wlan is halt, skip flush pmksa\n");
 		return WLAN_STATUS_FAILURE;
 	}
