@@ -177,8 +177,11 @@
 ********************************************************************************
 */
 
-#define SA_QUERY_RETRY_TIMEOUT	3000
-#define SA_QUERY_TIMEOUT	501
+#define SA_QUERY_SAP_RETRY_TIMEOUT	3000
+#define SA_QUERY_SAP_TIMEOUT		501
+
+#define SA_QUERY_STA_RETRY_TIMEOUT	1000
+#define SA_QUERY_STA_TIMEOUT		201
 
 /*******************************************************************************
 *                           P R I V A T E   D A T A
